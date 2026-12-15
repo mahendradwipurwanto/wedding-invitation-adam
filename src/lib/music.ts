@@ -112,21 +112,28 @@ export class Music {
     }
   }
 
-  private fadeFrame = 0;
+  private fadeTimer: ReturnType<typeof setInterval> | undefined;
 
+  /**
+   * Volume fade in ~10 steps per second. Not per animation frame: every
+   * `audio.volume` write goes to the browser's audio service, and 60 writes a
+   * second made the envelope-opening animation stutter (measured 150–290 ms freezes).
+   */
   private fadeTo(target: number, ms: number) {
     const audio = this.audio;
     if (!audio) return;
-    cancelAnimationFrame(this.fadeFrame); // only one fade at a time
+    clearInterval(this.fadeTimer); // only one fade at a time
     const start = audio.volume, t0 = performance.now();
     const step = () => {
-      // rAF's timestamp can precede t0, so read the clock and clamp both values
       const k = Math.min(1, Math.max(0, (performance.now() - t0) / ms));
-      audio.volume = Math.min(1, Math.max(0, start + (target - start) * k));
-      if (k < 1) this.fadeFrame = requestAnimationFrame(step);
-      else if (target === 0 && !this.playing) audio.pause();
+      const v = Math.min(1, Math.max(0, start + (target - start) * k * k * (3 - 2 * k))); // smoothstep
+      if (Math.abs(audio.volume - v) > 0.005 || k === 1) audio.volume = v;
+      if (k < 1) return;
+      clearInterval(this.fadeTimer);
+      if (target === 0 && !this.playing) audio.pause();
     };
-    this.fadeFrame = requestAnimationFrame(step);
+    this.fadeTimer = setInterval(step, 100);
+    step();
   }
 
   async play(): Promise<boolean> {
@@ -135,7 +142,7 @@ export class Music {
       try {
         this.audio.volume = 0;
         await this.audio.play();
-        this.fadeTo(0.7, 1500);
+        this.fadeTo(0.7, 2000);
         return true;
       } catch {
         this.useFile = false;

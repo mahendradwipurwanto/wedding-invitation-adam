@@ -28,7 +28,9 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+/* scrollbar-gutter: keep the scrollbar's space reserved while the cover locks scrolling,
+   so unlocking doesn't narrow the page and re-lay-out everything mid-animation (~270 ms freeze) */
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }
 body {
   margin: 0;
   font-family: var(--f-body);
