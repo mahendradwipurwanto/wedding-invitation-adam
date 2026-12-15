@@ -642,3 +642,5 @@ body:has(.letters) { overflow: auto; height: auto; }
   box-shadow: 0 14px 30px -12px rgba(31,42,107,.8); animation: ltToast 2.2s var(--ease) both;
 }
 @keyframes ltToast { 0% { opacity: 0; transform: translateY(16px) scale(.95); } 12%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(8px); } }
+.wish-error { margin: 0; color: #b3364a; font-size: .95em; animation: ltShake .45s both; }
+.wish-form .btn:disabled { opacity: .65; cursor: progress; }

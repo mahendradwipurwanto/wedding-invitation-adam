@@ -1,13 +1,17 @@
 "use client";
 
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { addGuests, clearGuests, deleteGuest, saveLetterSetting, updateGuest } from "@/app/letters/guest-actions";
+import { normalizePhone } from "@/lib/phone";
 import { wedding } from "@/lib/wedding";
 
 /* ---------------------------------------------------------------
-   Data (kept in this browser's localStorage, never sent anywhere)
+   Data — stored in PostgreSQL (wedding.guests / wedding.letter_settings)
+   through the server actions in app/letters/guest-actions.ts
 ---------------------------------------------------------------- */
 type Guest = { id: string; name: string; phone: string; sent: boolean };
 type Data = { guests: Guest[]; template: string; base: string };
+export type LetterInitial = { guests: Guest[]; template?: string; base?: string };
 
 const DEFAULT_TEMPLATE = `Assalamu'alaikum Warahmatullahi Wabarakatuh
 
@@ -32,63 +36,11 @@ Wassalamu'alaikum Warahmatullahi Wabarakatuh
 Kami yang berbahagia,
 ${wedding.couple}`;
 
-const KEY = "keke-adam-letters";
-const EVENT = "letters:change";
-const EMPTY: Data = { guests: [], template: DEFAULT_TEMPLATE, base: "" };
-
-let cacheRaw: string | null | undefined;
-let cacheVal: Data = EMPTY;
-
-function getSnapshot(): Data {
-  let raw: string | null;
-  try {
-    raw = localStorage.getItem(KEY);
-  } catch {
-    return cacheVal;
-  }
-  if (raw !== cacheRaw) {
-    cacheRaw = raw;
-    try {
-      cacheVal = raw ? { ...EMPTY, ...JSON.parse(raw) } : EMPTY;
-    } catch {
-      cacheVal = EMPTY;
-    }
-  }
-  return cacheVal;
-}
-function subscribe(cb: () => void) {
-  window.addEventListener("storage", cb);
-  window.addEventListener(EVENT, cb);
-  return () => {
-    window.removeEventListener("storage", cb);
-    window.removeEventListener(EVENT, cb);
-  };
-}
-function update(fn: (d: Data) => Data) {
-  const next = fn(getSnapshot());
-  const raw = JSON.stringify(next);
-  cacheRaw = raw;
-  cacheVal = next;
-  try {
-    localStorage.setItem(KEY, raw);
-  } catch {
-    /* storage blocked: keep in memory */
-  }
-  window.dispatchEvent(new Event(EVENT));
-}
 const noop = () => () => {};
 
 /* ---------------------------------------------------------------
    Helpers
 ---------------------------------------------------------------- */
-/** 0812… / +62 812… / 812… → 62812… ; returns "" when it doesn't look like a phone number. */
-export function normalizePhone(raw: string) {
-  let d = raw.replace(/\D/g, "");
-  if (d.startsWith("0")) d = "62" + d.slice(1);
-  else if (d.startsWith("8")) d = "62" + d;
-  return d.length >= 10 && d.length <= 15 ? d : "";
-}
-
 const PHONE_TAIL = /^(.*?)[\s,;|:\t–—-]*((?:\+|\()?\d[\d\s().-]{7,})\s*$/;
 const PHONE_HEAD = /^\s*((?:\+|\()?\d[\d\s().-]{7,})[\s,;|:\t–—-]+(.+)$/;
 
@@ -115,7 +67,6 @@ export function parseLines(text: string) {
   return out;
 }
 
-const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const prettyPhone = (p: string) => (p ? "+" + p.replace(/^(\d{2})(\d{3})(\d{4})(\d+)$/, "$1 $2-$3-$4") : "");
 
 async function copyText(text: string) {
@@ -144,8 +95,14 @@ async function copyText(text: string) {
 ---------------------------------------------------------------- */
 type Filter = "all" | "todo" | "sent";
 
-export function LinkBuilder() {
-  const data = useSyncExternalStore(subscribe, getSnapshot, () => EMPTY);
+export function LinkBuilder({ initial }: { initial: LetterInitial }) {
+  const [data, setData] = useState<Data>(() => ({
+    guests: initial.guests,
+    template: initial.template ?? DEFAULT_TEMPLATE,
+    base: initial.base ?? "",
+  }));
+  const [busy, setBusy] = useState(false);
+  const settingTimers = useRef<Record<string, number>>({});
   const origin = useSyncExternalStore(noop, () => location.origin, () => "");
   const base = (data.base.trim() || origin).replace(/\/+$/, "");
 
@@ -184,32 +141,42 @@ export function LinkBuilder() {
     notify((await copyText(text)) ? `${label} disalin ✓` : "Gagal menyalin — salin manual ya");
   }
 
-  function addBulk() {
-    if (!parsed.length) return;
-    let added = 0;
-    let skipped = 0;
-    update((d) => {
-      const seen = new Set(d.guests.map((g) => g.name.toLowerCase() + "|" + g.phone));
-      const fresh: Guest[] = [];
-      for (const p of parsed) {
-        const k = p.name.toLowerCase() + "|" + p.phone;
-        if (seen.has(k)) {
-          skipped++;
-          continue;
-        }
-        seen.add(k);
-        fresh.push({ id: newId(), name: p.name, phone: p.phone, sent: false });
-      }
-      added = fresh.length;
-      return { ...d, guests: [...d.guests, ...fresh] };
-    });
-    setBulk("");
-    notify(`${added} tamu ditambahkan${skipped ? ` · ${skipped} duplikat dilewati` : ""}`);
+  /** Run a server action; on failure show the error (e.g. expired session). */
+  async function run<T>(p: Promise<T>): Promise<T | undefined> {
+    try {
+      return await p;
+    } catch (e) {
+      notify(e instanceof Error && e.message ? e.message : "Gagal menyimpan ke database");
+      return undefined;
+    }
   }
 
-  const patch = (id: string, p: Partial<Guest>) =>
-    update((d) => ({ ...d, guests: d.guests.map((g) => (g.id === id ? { ...g, ...p } : g)) }));
-  const remove = (id: string) => update((d) => ({ ...d, guests: d.guests.filter((g) => g.id !== id) }));
+  async function addBulk() {
+    if (!parsed.length || busy) return;
+    setBusy(true);
+    const res = await run(addGuests(parsed));
+    setBusy(false);
+    if (!res) return;
+    setData((d) => ({ ...d, guests: [...d.guests, ...res.added] }));
+    setBulk("");
+    notify(`${res.added.length} tamu ditambahkan${res.skipped ? ` · ${res.skipped} duplikat dilewati` : ""}`);
+  }
+
+  /** Optimistic local change; `save` also writes it to the database. */
+  const patch = (id: string, p: Partial<Guest>, save = true) => {
+    setData((d) => ({ ...d, guests: d.guests.map((g) => (g.id === id ? { ...g, ...p } : g)) }));
+    if (save) run(updateGuest(id, p));
+  };
+  const remove = (id: string) => {
+    setData((d) => ({ ...d, guests: d.guests.filter((g) => g.id !== id) }));
+    run(deleteGuest(id));
+  };
+  /** Template / base URL: update immediately, save after typing pauses. */
+  const setSetting = (key: "template" | "base", value: string) => {
+    setData((d) => ({ ...d, [key]: value }));
+    window.clearTimeout(settingTimers.current[key]);
+    settingTimers.current[key] = window.setTimeout(() => run(saveLetterSetting(key, value)), 600);
+  };
 
   function exportCsv() {
     const esc = (s: string) => `"${s.replace(/"/g, '""')}"`;
@@ -254,8 +221,8 @@ export function LinkBuilder() {
                 "Tempel daftar dari Excel / catatan juga bisa"
               )}
             </small>
-            <button className="btn btn--primary lt-btn-sm" type="button" onClick={addBulk} disabled={!parsed.length}>
-              Tambahkan
+            <button className="btn btn--primary lt-btn-sm" type="button" onClick={addBulk} disabled={!parsed.length || busy}>
+              {busy ? "Menyimpan…" : "Tambahkan"}
             </button>
           </div>
           {parsed.length > 0 && (
@@ -282,17 +249,17 @@ export function LinkBuilder() {
             className="lt-input lt-template"
             rows={10}
             value={data.template}
-            onChange={(e) => update((d) => ({ ...d, template: e.target.value }))}
+            onChange={(e) => setSetting("template", e.target.value)}
           />
           <div className="lt-row">
             <span className="lt-tags">
               {["{nama}", "{link}"].map((t) => (
-                <button key={t} type="button" className="lt-tag" onClick={() => update((d) => ({ ...d, template: d.template + t }))}>
+                <button key={t} type="button" className="lt-tag" onClick={() => setSetting("template", data.template + t)}>
                   + {t}
                 </button>
               ))}
             </span>
-            <button type="button" className="lt-link" onClick={() => update((d) => ({ ...d, template: DEFAULT_TEMPLATE }))}>
+            <button type="button" className="lt-link" onClick={() => setSetting("template", DEFAULT_TEMPLATE)}>
               Kembalikan default
             </button>
           </div>
@@ -303,7 +270,7 @@ export function LinkBuilder() {
               className="lt-input"
               value={data.base}
               placeholder={origin || "https://keke-adam.vercel.app"}
-              onChange={(e) => update((d) => ({ ...d, base: e.target.value }))}
+              onChange={(e) => setSetting("base", e.target.value)}
               inputMode="url"
               spellCheck={false}
             />
@@ -380,7 +347,10 @@ export function LinkBuilder() {
                   type="button"
                   className="lt-tag lt-tag--danger"
                   onClick={() => {
-                    if (confirm(`Hapus semua ${guests.length} tamu dari daftar?`)) update((d) => ({ ...d, guests: [] }));
+                    if (confirm(`Hapus semua ${guests.length} tamu dari daftar?`)) {
+                      setData((d) => ({ ...d, guests: [] }));
+                      run(clearGuests());
+                    }
                   }}
                 >
                   Hapus semua
@@ -416,7 +386,8 @@ export function LinkBuilder() {
                       className="lt-inline lt-inline--name"
                       value={g.name}
                       aria-label="Nama tamu"
-                      onChange={(e) => patch(g.id, { name: e.target.value.slice(0, 60) })}
+                      onChange={(e) => patch(g.id, { name: e.target.value.slice(0, 60) }, false)}
+                      onBlur={(e) => e.target.value.trim() && patch(g.id, { name: e.target.value.trim() })}
                       onFocus={() => setPreviewId(g.id)}
                     />
                     <PhoneInput value={g.phone} onCommit={(phone) => patch(g.id, { phone })} />

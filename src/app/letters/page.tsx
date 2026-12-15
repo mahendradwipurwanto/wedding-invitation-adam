@@ -4,6 +4,7 @@ import { Flora, FloraDefs } from "@/components/Flora";
 import { Lottie } from "@/components/Lottie";
 import { LinkBuilder } from "@/components/letters/LinkBuilder";
 import { LoginForm } from "@/components/letters/LoginForm";
+import { getLetterSettings, listGuests } from "@/lib/db";
 import { isAuthed } from "@/lib/letters-auth";
 import { wedding } from "@/lib/wedding";
 import { logout } from "./actions";
@@ -35,9 +36,23 @@ export default function LettersPage() {
 
 async function Gate() {
   if (!(await isAuthed())) return <LoginForm configured={!!process.env.LETTERS_PASSWORD} />;
+  let initial;
+  try {
+    const [guests, settings] = await Promise.all([listGuests(), getLetterSettings()]);
+    initial = { guests, template: settings.template, base: settings.base };
+  } catch (e) {
+    console.error("[letters] database unavailable", e);
+    return (
+      <div className="card lt-login">
+        <p className="lt-alert">
+          Database belum bisa diakses. Periksa <code>DATABASE_URL</code> lalu muat ulang halaman.
+        </p>
+      </div>
+    );
+  }
   return (
     <>
-      <LinkBuilder />
+      <LinkBuilder initial={initial} />
       <form action={logout} className="letters__logout">
         <button type="submit" className="lt-link">Keluar</button>
       </form>

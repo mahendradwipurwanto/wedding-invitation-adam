@@ -1,49 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useSyncExternalStore, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 
 /**
- * Guest wishes. Stored in this browser's localStorage only — swap `save`/`read`
- * for a fetch to a backend (Route Handler + database) to share them with everyone.
+ * Guest wishes, shared by everyone: read from / written to PostgreSQL via /api/wishes.
  */
-type Wish = { name: string; attend: string; message: string; ts: number };
+type Wish = { id: number; name: string; attend: string; message: string; createdAt: string };
 
 const ATTEND = [
   { value: "Hadir", label: "Insya Allah Hadir", icon: "🤍" },
   { value: "Belum Pasti", label: "Masih Ragu", icon: "🤔" },
   { value: "Tidak Hadir", label: "Berhalangan Hadir", icon: "🙏" },
 ];
+const REFRESH_MS = 30_000;
 
-const KEY = "keke-adam-wishes";
-const EVENT = "wishes:change";
-
-function subscribe(cb: () => void) {
-  window.addEventListener("storage", cb);
-  window.addEventListener(EVENT, cb);
-  return () => {
-    window.removeEventListener("storage", cb);
-    window.removeEventListener(EVENT, cb);
-  };
-}
-const read = () => {
-  try {
-    return localStorage.getItem(KEY) ?? "[]";
-  } catch {
-    return "[]";
-  }
-};
-function save(list: Wish[]) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(list.slice(0, 100)));
-  } catch {
-    /* storage full or blocked */
-  }
-  window.dispatchEvent(new Event(EVENT));
-}
-
-function timeAgo(ts: number) {
-  const s = Math.floor((Date.now() - ts) / 1000);
+function timeAgo(iso: string) {
+  const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
   if (s < 60) return "baru saja";
   if (s < 3600) return `${Math.floor(s / 60)} menit lalu`;
   if (s < 86400) return `${Math.floor(s / 3600)} jam lalu`;
@@ -51,14 +24,35 @@ function timeAgo(ts: number) {
 }
 
 export function Wishes() {
-  const raw = useSyncExternalStore(subscribe, read, () => "[]");
-  const wishes = useMemo<Wish[]>(() => {
+  const [wishes, setWishes] = useState<Wish[] | null>(null); // null = loading
+  const [loadError, setLoadError] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
+
+  const load = useCallback(async () => {
     try {
-      return JSON.parse(raw);
+      const res = await fetch("/api/wishes", { cache: "no-store" });
+      if (!res.ok) throw new Error(String(res.status));
+      const data: { wishes: Wish[] } = await res.json();
+      setWishes(data.wishes);
+      setLoadError(false);
     } catch {
-      return [];
+      setLoadError(true);
+      setWishes((w) => w ?? []);
     }
-  }, [raw]);
+  }, []);
+
+  // Initial load + gentle refresh while the tab is visible, so new wishes from other guests appear
+  useEffect(() => {
+    const first = setTimeout(load, 0);
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") load();
+    }, REFRESH_MS);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [load]);
 
   // Prefill the name with the invited guest (?to=…)
   const params = useSearchParams();
@@ -68,20 +62,37 @@ export function Wishes() {
     if (guest && nameRef.current && !nameRef.current.value) nameRef.current.value = guest;
   }, [params]);
 
-  function onSubmit(e: FormEvent<HTMLFormElement>) {
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (sending) return;
     const form = e.currentTarget;
     const fd = new FormData(form);
-    const wish: Wish = {
+    const payload = {
       name: String(fd.get("name") ?? "").trim().slice(0, 50),
       attend: String(fd.get("attend") ?? ""),
       message: String(fd.get("message") ?? "").trim().slice(0, 400),
-      ts: Date.now(),
     };
-    if (!wish.name || !wish.message) return;
-    save([wish, ...wishes]);
-    (form.elements.namedItem("message") as HTMLTextAreaElement).value = "";
-    window.dispatchEvent(new Event("petals:burst"));
+    if (!payload.name || !payload.message) return;
+
+    setSending(true);
+    setSendError("");
+    try {
+      const res = await fetch("/api/wishes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data: { wish?: Wish | null; error?: string } = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Gagal mengirim ucapan. Coba lagi.");
+      const wish = data.wish;
+      if (wish) setWishes((list) => [wish, ...(list ?? []).filter((w) => w.id !== wish.id)]);
+      (form.elements.namedItem("message") as HTMLTextAreaElement).value = "";
+      window.dispatchEvent(new Event("petals:burst"));
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : "Gagal mengirim ucapan. Coba lagi.");
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
@@ -110,18 +121,29 @@ export function Wishes() {
           Ucapan &amp; Doa
           <textarea name="message" rows={3} required maxLength={400} placeholder="Tuliskan doa terbaik untuk kedua mempelai…" />
         </label>
-        <button className="btn btn--primary" type="submit">Kirim Ucapan</button>
+        {sendError && (
+          <p className="wish-error" role="alert">
+            {sendError}
+          </p>
+        )}
+        <button className="btn btn--primary" type="submit" disabled={sending}>
+          {sending ? "Mengirim…" : "Kirim Ucapan"}
+        </button>
       </form>
 
-      <ul className="wish-list" aria-live="polite">
-        {wishes.length === 0 ? (
-          <li className="empty">Jadilah yang pertama mengirimkan doa untuk Keke &amp; Adam 🤍</li>
+      <ul className="wish-list" aria-live="polite" aria-busy={wishes === null}>
+        {wishes === null ? (
+          <li className="empty">Memuat ucapan…</li>
+        ) : wishes.length === 0 ? (
+          <li className="empty">
+            {loadError ? "Ucapan belum bisa dimuat. Coba muat ulang halaman." : "Jadilah yang pertama mengirimkan doa untuk Keke & Adam 🤍"}
+          </li>
         ) : (
           wishes.map((w, i) => (
-            <li key={w.ts + w.name} style={{ animationDelay: `${Math.min(i, 6) * 60}ms` }}>
+            <li key={w.id} style={{ animationDelay: `${Math.min(i, 6) * 60}ms` }}>
               <b>{w.name}</b>
               <em>{w.attend}</em>
-              <small className="wish-time"> · {timeAgo(w.ts)}</small>
+              <small className="wish-time"> · {timeAgo(w.createdAt)}</small>
               <p>{w.message}</p>
             </li>
           ))

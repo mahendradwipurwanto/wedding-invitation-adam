@@ -16,6 +16,21 @@ Deploys as-is to Vercel or any Node host.
 ## Personalise the guest name
 Add `?to=` to the link: `https://your-domain/?to=Bapak%20Budi%20%26%20Keluarga`
 
+## Database (PostgreSQL)
+
+Wishes (Ucapan & Doa) and the `/letters` guest list are stored in PostgreSQL, in their own
+`wedding` schema (`wedding.wishes`, `wedding.guests`, `wedding.letter_settings`), so they never
+touch other tables in the same database.
+
+1. Put the connection string in `.env.local` (and in your host's environment variables):
+   ```
+   DATABASE_URL=postgresql://user:password@host:port/database
+   ```
+2. Create the tables once (safe to re-run): `npm run db:setup`
+
+API: `GET /api/wishes` lists the latest 100 wishes, `POST /api/wishes` adds one
+(`{ name, attend: "Hadir" | "Belum Pasti" | "Tidak Hadir", message }`).
+
 ## Send invitations — `/letters`
 
 A password-protected page for the couple to build personal links and send them on WhatsApp.
@@ -31,7 +46,7 @@ A password-protected page for the couple to build personal links and send them o
 5. Per guest: copy link, copy message, preview, or open WhatsApp with the message pre-filled
    (to that number, or a contact picker when no number). "Kirim berikutnya" walks through the unsent list.
 
-The guest list lives in that browser's localStorage only. Export it with **Unduh CSV**.
+The guest list, message and site address are saved in the database, so they are the same on every device.
 `/letters` needs a Node server (e.g. Vercel / `next start`), not a static export.
 
 ## Customise
