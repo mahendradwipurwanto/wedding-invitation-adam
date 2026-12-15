@@ -42,7 +42,9 @@ export const wedding = {
     place: "Jl. Raya RT 40 / RW 12, Ds. Sawahan, Kec. Turen, Kab. Malang",
     start: "2026-12-29T10:00:00+07:00",
     end: "2026-12-29T14:00:00+07:00",
-    mapQuery: "Desa Sawahan, Turen, Kabupaten Malang, Jawa Timur",
+    // Exact pin of the venue (from https://maps.app.goo.gl/6aE9fKo1poBgSFjq9)
+    mapLink: "https://maps.app.goo.gl/6aE9fKo1poBgSFjq9",
+    mapCoords: "-8.2105549,112.657618",
   },
 
   coverDate: "Selasa · 29 · 12 · 2026",
@@ -59,8 +61,8 @@ export const calendarUrl =
   "&details=" + encodeURIComponent("Merupakan suatu kehormatan bagi kami apabila Bapak/Ibu/Saudara/i berkenan hadir.") +
   "&location=" + encodeURIComponent(wedding.resepsi.place);
 
-export const mapsUrl =
-  "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(wedding.resepsi.mapQuery);
+/** "Lihat Lokasi" opens the shared pin in Google Maps (app on phones). */
+export const mapsUrl = wedding.resepsi.mapLink;
 
 export const mapsEmbedUrl =
-  "https://maps.google.com/maps?q=" + encodeURIComponent(wedding.resepsi.mapQuery) + "&z=15&output=embed";
+  "https://maps.google.com/maps?q=" + encodeURIComponent(wedding.resepsi.mapCoords) + "&z=16&output=embed";
