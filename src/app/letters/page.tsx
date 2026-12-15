@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Flora, FloraDefs } from "@/components/Flora";
 import { Lottie } from "@/components/Lottie";
+import { Guide } from "@/components/letters/Guide";
 import { LinkBuilder } from "@/components/letters/LinkBuilder";
 import { LoginForm } from "@/components/letters/LoginForm";
 import { getLetterSettings, listGuests } from "@/lib/db";
@@ -52,6 +53,7 @@ async function Gate() {
   }
   return (
     <>
+      <Guide />
       <LinkBuilder initial={initial} />
       <form action={logout} className="letters__logout">
         <button type="submit" className="lt-link">Keluar</button>

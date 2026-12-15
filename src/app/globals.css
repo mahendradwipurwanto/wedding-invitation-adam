@@ -644,3 +644,37 @@ body:has(.letters) { overflow: auto; height: auto; }
 @keyframes ltToast { 0% { opacity: 0; transform: translateY(16px) scale(.95); } 12%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(8px); } }
 .wish-error { margin: 0; color: #b3364a; font-size: .95em; animation: ltShake .45s both; }
 .wish-form .btn:disabled { opacity: .65; cursor: progress; }
+
+/* /letters — "Cara Menggunakan" guide */
+.lt-guide { max-width: 1120px; margin: 0 auto 22px; padding: 0; overflow: hidden; animation: ltRise .8s var(--ease) both; }
+.lt-guide summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; gap: 14px;
+  padding: 16px clamp(18px, 3vw, 28px); background: linear-gradient(135deg, #fff, var(--ice));
+}
+.lt-guide summary::-webkit-details-marker { display: none; }
+.lt-guide summary b { display: block; font-family: var(--f-caps); letter-spacing: .1em; text-transform: uppercase; color: var(--navy); font-size: .95em; }
+.lt-guide summary small { color: var(--muted); font-size: .82em; }
+.lt-guide__badge { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; font-size: 1.3em; background: var(--sky); flex: none; }
+.lt-guide__chev { margin-left: auto; width: 12px; height: 12px; border: solid var(--navy); border-width: 0 2px 2px 0; rotate: 45deg; transition: rotate .35s var(--ease); flex: none; }
+.lt-guide[open] .lt-guide__chev { rotate: -135deg; }
+.lt-guide__steps {
+  list-style: none; margin: 0; padding: 8px clamp(18px, 3vw, 28px) 4px;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px 26px;
+  border-top: 1px solid rgba(31,42,107,.08);
+}
+.lt-guide__steps > li { display: grid; grid-template-columns: auto 1fr; gap: 12px; padding: 12px 0; animation: ltRise .5s var(--ease) both; }
+.lt-guide__num {
+  width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-family: var(--f-caps); font-size: .85em;
+  background: linear-gradient(135deg, var(--gold-2), var(--gold)); box-shadow: 0 6px 14px -6px rgba(185,138,79,.8);
+}
+.lt-guide h3 { margin: 3px 0 6px; font-size: 1.05em; color: var(--navy); font-weight: 600; }
+.lt-guide p, .lt-guide ul, .lt-guide ol { margin: 0 0 8px; font-size: .93em; line-height: 1.55; color: var(--ink); }
+.lt-guide ul, .lt-guide ol { padding-left: 1.2em; }
+.lt-guide li li, .lt-guide ul > li, .lt-guide ol ol > li { margin-bottom: 3px; }
+.lt-guide__example { margin: 0 0 8px; padding: .6em .8em; border-radius: 10px; background: var(--ice); border: 1px dashed rgba(31,42,107,.2); font-size: .8em; white-space: pre-wrap; color: var(--navy); }
+.lt-guide__warn { padding: .55em .8em; border-radius: 10px; background: #fff6e8; color: #7a5520; }
+.lt-guide__wa { color: #128c7e; }
+.lt-guide kbd { font-family: ui-monospace, monospace; font-size: .8em; padding: .1em .45em; border-radius: 5px; border: 1px solid rgba(31,42,107,.25); border-bottom-width: 2px; background: #fff; }
+.lt-guide__tips { margin: 6px clamp(18px, 3vw, 28px) 20px; padding: 14px 16px; border-radius: 14px; background: linear-gradient(135deg, #f3fbf6, #eef6ff); border: 1px solid rgba(31,42,107,.06); }
+.lt-guide__tips > b:first-child { display: block; margin-bottom: 6px; color: var(--navy); }
+.lt-guide__tips ul { margin: 0; }
